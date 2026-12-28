@@ -1,0 +1,37 @@
+name: Mise à jour du catalogue
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: mise-a-jour
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dernière publication
+        run: |
+          mkdir -p precedent
+          if gh release view >/dev/null 2>&1; then gh release download --dir precedent --pattern 'catalogue-1.json' --pattern '*.sqlite'; fi
+      - name: Préparer
+        run: python3 publier.py --sortie publication --precedent precedent
+      - name: Publier
+        run: |
+          if [ ! -f publication/catalogue-1.json ]; then exit 0; fi
+          version=$(jq -r .exportVersion publication/catalogue-1.json)
+          date=$(jq -r .exportDate publication/catalogue-1.json)
+          gh release create "sam-$version" publication/* contrat-licence-SAM-20230608.docx --target "$GITHUB_SHA" --latest \
+            --title "SAM v2, export $version du $date" \
+            --notes "Source : SAM v2, Source authentique des médicaments (Belgique). Export $version du $date. Réutilisation non officielle, non approuvée par les gestionnaires. L'usage de ces données implique l'acceptation du contrat de licence SAM joint."
+          # Garde une trace, et évite que GitHub suspende la tâche après 60 jours sans activité.
+          cp publication/catalogue-1.json derniere-version.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add derniere-version.json
+          git commit -m "Export $version du $date"
+          git push
